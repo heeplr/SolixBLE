@@ -165,6 +165,17 @@ class SolixBLEDevice:
         self._power_solar_in: int | None = None
         self._status_solar: int | None = None
         self._status_light: int | None = None
+        self.unknown1: int | None = None
+        self.unknown2: int | None = None
+        self.unknown3: int | None = None
+        self.unknown4: int | None = None
+        self.unknown5: int | None = None
+        self.unknown6: int | None = None
+        self.unknown7: int | None = None
+        self.unknown8: int | None = None
+        self.unknown9: int | None = None
+        self.unknown10: int | None = None
+        self.unknown11: int | None = None
 
         self._data: bytes | None = None
         self._last_data_timestamp: datetime | None = None
@@ -532,6 +543,17 @@ class SolixBLEDevice:
         self._battery_temperature = data[73]
         self._power_solar_in = self._parse_int(77) / 10.0
         self._power_ac_out = self._parse_int(84) / 10.0
+        self.unknown1 = data[39]
+        self.unknown2 = data[91]
+        self.unknown3 = self._parse_int(data[103])
+        self.unknown4 = data[110]
+        self.unknown5 = data[111]
+        self.unknown6 = data[117]
+        self.unknown7 = data[118]
+        self.unknown8 = data[124]
+        self.unknown9 = data[125]
+        self.unknown10 = data[225]
+        self.unknown11 = data[226]
 
         _LOGGER.debug(
             f"\n===== STATUS UPDATE ({self.name}) =====\n"

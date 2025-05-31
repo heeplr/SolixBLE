@@ -1,3 +1,5 @@
+#!/usr/bin/env python
+
 """
 monitor SolixBLE device
 
@@ -33,12 +35,23 @@ async def main():
             return
 
         dataframe = {
-            "time": device.last_update,
+            "time": device.last_update.strftime("%Y-%m-%dT%H:%M:%S"),
             "solar_power_in": device.solar_power_in,
             "battery_percent": device.battery_percentage,
             "battery_charge_power": device.battery_charge_power,
             "battery_temp": device.battery_temperature,
-            "ac_power_out": device.ac_power_out
+            "ac_power_out": device.ac_power_out,
+            "unknown1": device.unknown1,
+            "unknown2": device.unknown2,
+            "unknown3": device.unknown3,
+            "unknown4": device.unknown4,
+            "unknown5": device.unknown5,
+            "unknown6": device.unknown6,
+            "unknown7": device.unknown7,
+            "unknown8": device.unknown8,
+            "unknown9": device.unknown9,
+            "unknown10": device.unknown10,
+            "unknown11": device.unknown11
         }
         print(dataframe)
 
