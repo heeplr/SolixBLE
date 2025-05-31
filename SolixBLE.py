@@ -90,6 +90,22 @@ class PortStatus(Enum):
     #: The port is an input.
     INPUT = 2
 
+    def __repr__(self):
+        match self:
+            case PortStatus.NOT_CONNECTED:
+                status = "NOT_CONNECTED"
+
+            case PortStatus.OUTPUT:
+                status = "OUTPUT"
+
+            case PortStatus.INPUT:
+                status = "INPUT"
+
+            case _:
+                status = "UNKNOWN"
+
+        return f"PortStatus({status})"
+
 
 class LightStatus(Enum):
     """The status of the light on the device."""
@@ -109,6 +125,25 @@ class LightStatus(Enum):
     #: The light is on high.
     HIGH = 3
 
+    def __repr__(self):
+        match self:
+            case LightStatus.OFF:
+                status = "OFF"
+
+            case LightStatus.LOW:
+                status = "LOW"
+
+            case LightStatus.MEDIUM:
+                status = "MEDIUM"
+
+            case LightStatus.HIGH:
+                status = "HIGH"
+
+            case _:
+                status = "UNKNOWN"
+
+        return f"LightStatus({status})"
+
 
 class SolixBLEDevice:
     """Solix BLE device object."""
@@ -123,6 +158,10 @@ class SolixBLEDevice:
 
         self._ble_device: BLEDevice = ble_device
         self._client: BleakClient | None = None
+
+        self._battery_percentage: int | None = None
+        self._battery_temperature: int | None = None
+
         self._timer_ac: int | None = None
         self._timer_dc: int | None = None
         self._remain_hours: float | None = None
@@ -138,13 +177,13 @@ class SolixBLEDevice:
         self._power_in: int | None = None
         self._power_out: int | None = None
         self._status_solar: int | None = None
-        self._battery_percentage: int | None = None
         self._status_usb_c1: int | None = None
         self._status_usb_c2: int | None = None
         self._status_usb_c3: int | None = None
         self._status_usb_a1: int | None = None
         self._status_dc_out: int | None = None
         self._status_light: int | None = None
+
         self._data: bytes | None = None
         self._last_data_timestamp: datetime | None = None
         self._supports_telemetry: bool = False
@@ -152,6 +191,7 @@ class SolixBLEDevice:
         self._reconnect_task: asyncio.Task | None = None
         self._expect_disconnect: bool = True
         self._connection_attempts: int = 0
+        self._dump_fd = open("/tmp/solix_dump.dat", "a")
 
     def add_callback(self, function: Callable[[], None]) -> None:
         """Register a callback to be run on state updates.
@@ -478,6 +518,27 @@ class SolixBLEDevice:
         )
 
     @property
+    def battery_charge_power(self) -> int:
+        """Battery charged power (negative = discharge).
+
+        :returns: Total power battery is charged with or default int value.
+        """
+        return (
+            self._power_solar_in - self._power_ac_out
+            if self._power_solar_in is not None and self._power_ac_out is not None
+            else DEFAULT_METADATA_INT
+        )
+
+    @property
+    def battery_temperature(self) -> int:
+        """current temperature of battery"""
+        return (
+            self._battery_temperature
+            if self._battery_temperature is not None
+            else DEFAULT_METADATA_INT
+        )
+
+    @property
     def power_in(self) -> int:
         """Total Power In.
 
@@ -631,6 +692,10 @@ class SolixBLEDevice:
         :param data: Bytes from status update message.
         """
 
+        # dump data
+        self._dump_fd.write(''.join(format(x, '02x') for x in data) + '\n')
+        self._dump_fd.flush()
+
         # If the size is wrong then it is not a telemetry message
         if len(data) != EXPECTED_TELEMETRY_SIZE:
             _LOGGER.debug(
@@ -638,56 +703,83 @@ class SolixBLEDevice:
             )
             return
 
+        # not correct message type?
+        if data[8] != 0x05 or data[9] != 0x13:
+            # silently ignore message
+            _LOGGER.debug(
+                f"Unknown message type: 0x{data[8]:02x}{data[9]:02x}"
+            )
+            return
+
         self._data = data
         self._last_data_timestamp = datetime.now()
-        self._timer_ac = self._parse_int(16)
-        self._timer_dc = self._parse_int(23)
-        self._remain_hours = data[30] / 10.0
-        self._remain_days = data[31]
-        self._power_ac_in = self._parse_int(35)
-        self._power_ac_out = self._parse_int(40)
-        self._power_usb_c1 = data[45]
-        self._power_usb_c2 = data[50]
-        self._power_usb_c3 = data[55]
-        self._power_usb_a1 = data[60]
-        self._power_dc_out = data[65]
-        self._power_solar_in = self._parse_int(70)
-        self._power_in = self._parse_int(75)
-        self._power_out = self._parse_int(80)
-        self._status_solar = data[129]
-        self._battery_percentage = data[141]
-        self._status_usb_c1 = data[149]
-        self._status_usb_c2 = data[153]
-        self._status_usb_c3 = data[157]
-        self._status_usb_a1 = data[161]
-        self._status_dc_out = data[165]
-        self._status_light = data[241]
 
-        _LOGGER.debug(
+        self._battery_percentage = data[35]
+        self._battery_temperature = data[73]
+        self._power_solar_in = self._parse_int(77) / 10.0
+        self._power_ac_out = self._parse_int(84) / 10.0
+
+        # ~ self._timer_ac = self._parse_int(16)
+        # ~ self._timer_dc = self._parse_int(23)
+        # ~ self._remain_hours = data[30] / 10.0
+        # ~ self._remain_days = data[31]
+        # ~ self._power_ac_in = self._parse_int(35)
+        # ~ self._power_ac_out = self._parse_int(40)
+        # ~ self._power_usb_c1 = data[45]
+        # ~ self._power_usb_c2 = data[50]
+        # ~ self._power_usb_c3 = data[55]
+        # ~ self._power_usb_a1 = data[60]
+        # ~ self._power_dc_out = data[65]
+        # ~ self._power_solar_in = self._parse_int(70)
+        # ~ self._power_in = self._parse_int(75)
+        # ~ self._power_out = self._parse_int(80)
+        # ~ self._status_solar = data[129]
+
+        # ~ self._status_usb_c1 = data[149]
+        # ~ self._status_usb_c2 = data[153]
+        # ~ self._status_usb_c3 = data[157]
+        # ~ self._status_usb_a1 = data[161]
+        # ~ self._status_dc_out = data[165]
+        # ~ self._status_light = data[241]
+
+        _LOGGER.info(
             f"\n===== STATUS UPDATE ({self.name}) =====\n"
-            f"TIMER AC: {self._timer_ac}\n"
-            f"TIMER DC: {self._timer_dc}\n"
-            f"REMAINING HOURS: {self._remain_hours}\n"
-            f"REMAINING DAYS: {self._remain_days}\n"
-            f"POWER AC IN: {self._power_ac_in}\n"
-            f"POWER AC OUT: {self._power_ac_out}\n"
-            f"POWER USB C1: {self._power_usb_c1}\n"
-            f"POWER USB C2: {self._power_usb_c2}\n"
-            f"POWER USB C3: {self._power_usb_c3}\n"
-            f"POWER USB A1: {self._power_usb_a1}\n"
-            f"POWER DC OUT: {self._power_dc_out}\n"
-            f"POWER SOLAR IN: {self._power_solar_in}\n"
-            f"POWER IN: {self._power_in}\n"
-            f"POWER OUT: {self._power_out}\n"
-            f"STATUS SOLAR: {self._status_solar}\n"
             f"BATTERY PERCENTAGE: {self._battery_percentage}\n"
-            f"STATUS USB C1: {self._status_usb_c1}\n"
-            f"STATUS USB C2: {self._status_usb_c2}\n"
-            f"STATUS USB C3: {self._status_usb_c3}\n"
-            f"STATUS USB A1: {self._status_usb_a1}\n"
-            f"STATUS DC OUT: {self._status_dc_out}\n"
-            f"STATUS LIGHT: {self._status_light}"
+            f"BATTERY_TEMPERATURE: {self._battery_temperature}\n"
+            f"POWER SOLAR IN: {self.solar_power_in}\n"
+            f"POWER AC OUT: {self.ac_power_out}\n"
+            f"??: {data[39]}\n"
+            f"??: {data[91]}\n"
+            f"??: {self._parse_int(data[103])}\n"
+            f"??: {self._parse_int(data[110])}\n"
+            f"??: {data[117]}\n"
+            f"??: {data[118]}\n"
+            f"??: {self._parse_int(data[124])}\n"
+            f"??: {self._parse_int(data[225])}\n"
         )
+
+
+            # ~ f"TIMER AC: {self._timer_ac}\n"
+            # ~ f"TIMER DC: {self._timer_dc}\n"
+            # ~ f"REMAINING HOURS: {self._remain_hours}\n"
+            # ~ f"REMAINING DAYS: {self._remain_days}\n"
+            # ~ f"POWER AC IN: {self.ac_power_in}\n"
+            # ~
+            # ~ f"POWER USB C1: {self.usb_c1_power}\n"
+            # ~ f"POWER USB C2: {self.usb_c2_power}\n"
+            # ~ f"POWER USB C3: {self.usb_c3_power}\n"
+            # ~ f"POWER USB A1: {self.usb_a1_power}\n"
+            # ~ f"POWER DC OUT: {self.dc_power_out}\n"
+            # ~
+            # ~ f"POWER IN: {self.power_in}\n"
+            # ~ f"POWER OUT: {self.power_out}\n"
+            # ~ f"STATUS SOLAR: {self.solar_port}\n"
+            # ~ f"STATUS USB C1: {self.usb_port_c1}\n"
+            # ~ f"STATUS USB C2: {self.usb_port_c2}\n"
+            # ~ f"STATUS USB C3: {self.usb_port_c3}\n"
+            # ~ f"STATUS USB A1: {self.usb_port_a1}\n"
+            # ~ f"STATUS DC OUT: {self.dc_port}\n"
+            # ~ f"STATUS LIGHT: {self.light}"
 
     def _run_state_changed_callbacks(self) -> None:
         """Execute all registered callbacks for a state change."""
