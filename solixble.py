@@ -22,6 +22,10 @@ async def main():
     # Find device
     devices = await SolixBLE.discover_devices()
 
+    # no device found?
+    if len(devices) <= 0:
+        exit(1)
+
     # Initialize the device
     device = SolixBLE.SolixBLEDevice(devices[0])
 
@@ -53,7 +57,7 @@ async def main():
             "unknown10": device.unknown10,
             "unknown11": device.unknown11
         }
-        print(dataframe)
+        print(json.dumps(dataframe))
 
         # remember timestamp of this frame
         last_update = device.last_update
@@ -69,7 +73,7 @@ async def main():
         raise Exception
 
     # Do nothing, the library will print status updates in debug mode
-    await asyncio.sleep(300)
+    await asyncio.Future()
 
 
 if __name__ == "__main__":
