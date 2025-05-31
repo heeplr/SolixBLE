@@ -161,27 +161,9 @@ class SolixBLEDevice:
 
         self._battery_percentage: int | None = None
         self._battery_temperature: int | None = None
-
-        self._timer_ac: int | None = None
-        self._timer_dc: int | None = None
-        self._remain_hours: float | None = None
-        self._remain_days: int | None = None
-        self._power_ac_in: int | None = None
         self._power_ac_out: int | None = None
-        self._power_usb_c1: int | None = None
-        self._power_usb_c2: int | None = None
-        self._power_usb_c3: int | None = None
-        self._power_usb_a1: int | None = None
-        self._power_dc_out: int | None = None
         self._power_solar_in: int | None = None
-        self._power_in: int | None = None
-        self._power_out: int | None = None
         self._status_solar: int | None = None
-        self._status_usb_c1: int | None = None
-        self._status_usb_c2: int | None = None
-        self._status_usb_c3: int | None = None
-        self._status_usb_a1: int | None = None
-        self._status_dc_out: int | None = None
         self._status_light: int | None = None
 
         self._data: bytes | None = None
@@ -355,6 +337,33 @@ class SolixBLEDevice:
                 f"Maximum re-connect attempts to '{client}' exceeded. Auto re-connect disabled!"
             )
 
+    async def _determine_services(self) -> None:
+        """Determine GATT services available on the device."""
+
+        # Print services
+        services = self._client.services
+        for service_id, service in services.services.items():
+            _LOGGER.debug(
+                f"ID: {service_id} Service: {service}, description: {service.description}"
+            )
+
+            if service.characteristics is None:
+                continue
+
+            for char in service.characteristics:
+                _LOGGER.debug(
+                    f"Characteristic: {char}, "
+                    f"description: {char.description}, "
+                    f"descriptors: {char.descriptors}"
+                )
+
+        # Populate supported services
+        self._supports_telemetry = bool(services.get_characteristic(UUID_TELEMETRY))
+        if not self._supports_telemetry:
+            _LOGGER.warning(
+                f"Device '{self.name}' does not support the telemetry characteristic!"
+            )
+
     @property
     def connected(self) -> bool:
         """Connected to device.
@@ -473,18 +482,6 @@ class SolixBLEDevice:
         )
 
     @property
-    def dc_port(self) -> PortStatus:
-        """DC Port Status.
-
-        :returns: Status of the DC port.
-        """
-        return PortStatus(
-            self._status_dc_out
-            if self._status_dc_out is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
     def light(self) -> LightStatus:
         """Light Status.
 
@@ -495,33 +492,6 @@ class SolixBLEDevice:
             if self._status_light is not None
             else DEFAULT_METADATA_INT
         )
-
-    async def _determine_services(self) -> None:
-        """Determine GATT services available on the device."""
-
-        # Print services
-        services = self._client.services
-        for service_id, service in services.services.items():
-            _LOGGER.debug(
-                f"ID: {service_id} Service: {service}, description: {service.description}"
-            )
-
-            if service.characteristics is None:
-                continue
-
-            for char in service.characteristics:
-                _LOGGER.debug(
-                    f"Characteristic: {char}, "
-                    f"description: {char.description}, "
-                    f"descriptors: {char.descriptors}"
-                )
-
-        # Populate supported services
-        self._supports_telemetry = bool(services.get_characteristic(UUID_TELEMETRY))
-        if not self._supports_telemetry:
-            _LOGGER.warning(
-                f"Device '{self.name}' does not support the telemetry characteristic!"
-            )
 
     def _parse_int(self, index: int) -> int:
         """Parse a 16-bit integer at the index in the telemetry bytes.
@@ -565,29 +535,6 @@ class SolixBLEDevice:
         self._power_solar_in = self._parse_int(77) / 10.0
         self._power_ac_out = self._parse_int(84) / 10.0
 
-        # ~ self._timer_ac = self._parse_int(16)
-        # ~ self._timer_dc = self._parse_int(23)
-        # ~ self._remain_hours = data[30] / 10.0
-        # ~ self._remain_days = data[31]
-        # ~ self._power_ac_in = self._parse_int(35)
-        # ~ self._power_ac_out = self._parse_int(40)
-        # ~ self._power_usb_c1 = data[45]
-        # ~ self._power_usb_c2 = data[50]
-        # ~ self._power_usb_c3 = data[55]
-        # ~ self._power_usb_a1 = data[60]
-        # ~ self._power_dc_out = data[65]
-        # ~ self._power_solar_in = self._parse_int(70)
-        # ~ self._power_in = self._parse_int(75)
-        # ~ self._power_out = self._parse_int(80)
-        # ~ self._status_solar = data[129]
-
-        # ~ self._status_usb_c1 = data[149]
-        # ~ self._status_usb_c2 = data[153]
-        # ~ self._status_usb_c3 = data[157]
-        # ~ self._status_usb_a1 = data[161]
-        # ~ self._status_dc_out = data[165]
-        # ~ self._status_light = data[241]
-
         _LOGGER.info(
             f"\n===== STATUS UPDATE ({self.name}) =====\n"
             f"BATTERY PERCENTAGE: {self._battery_percentage}\n"
@@ -604,26 +551,4 @@ class SolixBLEDevice:
             f"??: {self._parse_int(data[225])}\n"
         )
 
-
-            # ~ f"TIMER AC: {self._timer_ac}\n"
-            # ~ f"TIMER DC: {self._timer_dc}\n"
-            # ~ f"REMAINING HOURS: {self._remain_hours}\n"
-            # ~ f"REMAINING DAYS: {self._remain_days}\n"
-            # ~ f"POWER AC IN: {self.ac_power_in}\n"
-            # ~
-            # ~ f"POWER USB C1: {self.usb_c1_power}\n"
-            # ~ f"POWER USB C2: {self.usb_c2_power}\n"
-            # ~ f"POWER USB C3: {self.usb_c3_power}\n"
-            # ~ f"POWER USB A1: {self.usb_a1_power}\n"
-            # ~ f"POWER DC OUT: {self.dc_power_out}\n"
-            # ~
-            # ~ f"POWER IN: {self.power_in}\n"
-            # ~ f"POWER OUT: {self.power_out}\n"
-            # ~ f"STATUS SOLAR: {self.solar_port}\n"
-            # ~ f"STATUS USB C1: {self.usb_port_c1}\n"
-            # ~ f"STATUS USB C2: {self.usb_port_c2}\n"
-            # ~ f"STATUS USB C3: {self.usb_port_c3}\n"
-            # ~ f"STATUS USB A1: {self.usb_port_a1}\n"
-            # ~ f"STATUS DC OUT: {self.dc_port}\n"
-            # ~ f"STATUS LIGHT: {self.light}"
 
