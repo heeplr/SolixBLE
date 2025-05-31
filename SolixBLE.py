@@ -173,7 +173,6 @@ class SolixBLEDevice:
         self._reconnect_task: asyncio.Task | None = None
         self._expect_disconnect: bool = True
         self._connection_attempts: int = 0
-        self._dump_fd = open("/tmp/solix_dump.dat", "a")
 
     def add_callback(self, function: Callable[[], None]) -> None:
         """Register a callback to be run on state updates.
@@ -508,10 +507,6 @@ class SolixBLEDevice:
         :param data: Bytes from status update message.
         """
 
-        # dump data
-        self._dump_fd.write(''.join(format(x, '02x') for x in data) + '\n')
-        self._dump_fd.flush()
-
         # If the size is wrong then it is not a telemetry message
         if len(data) != EXPECTED_TELEMETRY_SIZE:
             _LOGGER.debug(
@@ -527,6 +522,9 @@ class SolixBLEDevice:
             )
             return
 
+        # dump data
+        _LOGGER.info(''.join(format(x, '02x') for x in data))
+
         self._data = data
         self._last_data_timestamp = datetime.now()
 
@@ -535,20 +533,23 @@ class SolixBLEDevice:
         self._power_solar_in = self._parse_int(77) / 10.0
         self._power_ac_out = self._parse_int(84) / 10.0
 
-        _LOGGER.info(
+        _LOGGER.debug(
             f"\n===== STATUS UPDATE ({self.name}) =====\n"
             f"BATTERY PERCENTAGE: {self._battery_percentage}\n"
             f"BATTERY_TEMPERATURE: {self._battery_temperature}\n"
             f"POWER SOLAR IN: {self.solar_power_in}\n"
             f"POWER AC OUT: {self.ac_power_out}\n"
-            f"??: {data[39]}\n"
-            f"??: {data[91]}\n"
-            f"??: {self._parse_int(data[103])}\n"
-            f"??: {self._parse_int(data[110])}\n"
-            f"??: {data[117]}\n"
-            f"??: {data[118]}\n"
-            f"??: {self._parse_int(data[124])}\n"
-            f"??: {self._parse_int(data[225])}\n"
+            f"??1:  {data[39]}\n"
+            f"??2:  {data[91]}\n"
+            f"??3:  {self._parse_int(data[103])}\n"
+            f"??4:  {data[110]}\n"
+            f"??5:  {data[111]}\n"
+            f"??6:  {data[117]}\n"
+            f"??7:  {data[118]}\n"
+            f"??8:  {data[124]}\n"
+            f"??9:  {data[125]}\n"
+            f"??10: {data[225]}\n"
+            f"??11: {data[226]}\n"
         )
 
 
