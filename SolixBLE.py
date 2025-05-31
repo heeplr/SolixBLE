@@ -287,6 +287,74 @@ class SolixBLEDevice:
             self._client.disconnect()
             self._client = None
 
+    async def _subscribe_to_services(self) -> None:
+        """Subscribe to state updates from device."""
+        if self._supports_telemetry:
+
+            def _telemetry_update(handle: int, data: bytearray) -> None:
+                """Update internal state and run callbacks."""
+                _LOGGER.debug(f"Received notification from '{self.name}'")
+                self._parse_telemetry(data)
+                self._run_state_changed_callbacks()
+
+            await self._client.start_notify(UUID_TELEMETRY, _telemetry_update)
+
+    async def _reconnect(self) -> None:
+        """Re-connect to device and run state change callbacks on timeout/failure."""
+        try:
+            async with asyncio.timeout(DISCONNECT_TIMEOUT):
+                await asyncio.sleep(RECONNECT_DELAY)
+                await self.connect(run_callbacks=False)
+                if self.available:
+                    _LOGGER.debug(f"Successfully re-connected to '{self.name}'")
+
+        except TimeoutError as e:
+            _LOGGER.error(f"Failed to re-connect to '{self.name}'. E: '{e}'")
+            self._run_state_changed_callbacks()
+
+    def _run_state_changed_callbacks(self) -> None:
+        """Execute all registered callbacks for a state change."""
+        for function in self._state_changed_callbacks:
+            function()
+
+    def _disconnect_callback(self, client: BaseBleakClient) -> None:
+        """Re-connect on unexpected disconnect and run callbacks on failure.
+
+        This function will re-connect if this is not an expected
+        disconnect and if it fails to re-connect it will run
+        state changed callbacks. If the re-connect is successful then
+        no callbacks are executed.
+
+        :param client: Bleak client.
+        """
+
+        # Ignore disconnect callbacks from old clients
+        if client != self._client:
+            return
+
+        # Reset to false to ensure we
+        self._supports_telemetry = False
+
+        # If we expected the disconnect then we don't try to reconnect.
+        if self._expect_disconnect:
+            _LOGGER.info(f"Received expected disconnect from '{client}'.")
+            return
+
+        # Else we did not expect the disconnect and must re-connect if
+        # there are attempts remaining
+        _LOGGER.debug(f"Unexpected disconnect from '{client}'.")
+        if (
+            RECONNECT_ATTEMPTS_MAX == -1
+            or self._connection_attempts < RECONNECT_ATTEMPTS_MAX
+        ):
+            # Try and reconnect
+            self._reconnect_task = asyncio.create_task(self._reconnect())
+
+        else:
+            _LOGGER.warning(
+                f"Maximum re-connect attempts to '{client}' exceeded. Auto re-connect disabled!"
+            )
+
     @property
     def connected(self) -> bool:
         """Connected to device.
@@ -336,104 +404,6 @@ class SolixBLEDevice:
         return self._last_data_timestamp
 
     @property
-    def ac_timer_remaining(self) -> int:
-        """Time remaining on AC timer.
-
-        :returns: Seconds remaining or default int value.
-        """
-        return self._timer_ac if self._timer_ac is not None else DEFAULT_METADATA_INT
-
-    @property
-    def ac_timer(self) -> datetime | None:
-        """Timestamp of AC timer.
-
-        :returns: Timestamp of when AC timer expires or None.
-        """
-        if self._timer_ac is None or self._timer_ac == 0:
-            return None
-        return datetime.now() + timedelta(seconds=self._timer_ac)
-
-    @property
-    def dc_timer_remaining(self) -> int:
-        """Time remaining on DC timer.
-
-        :returns: Seconds remaining or default int value.
-        """
-        return self._timer_dc if self._timer_dc is not None else DEFAULT_METADATA_INT
-
-    @property
-    def dc_timer(self) -> datetime | None:
-        """Timestamp of DC timer.
-
-        :returns: Timestamp of when DC timer expires or None.
-        """
-        if self._timer_dc is None or self._timer_dc == 0:
-            return None
-        return datetime.now() + timedelta(seconds=self._timer_dc)
-
-    @property
-    def hours_remaining(self) -> float:
-        """Time remaining to full/empty.
-
-        Note that any hours over 24 are overflowed to the
-        days remaining. Use time_remaining if you want
-        days to be included.
-
-        :returns: Hours remaining or default float value.
-        """
-        return (
-            self._remain_hours
-            if self._remain_hours is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def days_remaining(self) -> int:
-        """Time remaining to full/empty.
-
-        :returns: Days remaining or default int value.
-        """
-        return (
-            self._remain_days if self._remain_days is not None else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def time_remaining(self) -> float:
-        """Time remaining to full/empty.
-
-        This includes any hours which were overflowed
-        into days.
-
-        :returns: Hours remaining or default float value.
-        """
-        if self._remain_hours is None or self._remain_days is None:
-            return DEFAULT_METADATA_FLOAT
-
-        return (self._remain_days * 24) + self._remain_hours
-
-    @property
-    def timestamp_remaining(self) -> datetime | None:
-        """Timestamp of when device will be full/empty.
-
-        :returns: Timestamp of when will be full/empty or None.
-        """
-        if self._remain_hours is None or self._remain_days is None:
-            return None
-        return datetime.now() + timedelta(
-            days=self._remain_days, hours=self._remain_hours
-        )
-
-    @property
-    def ac_power_in(self) -> int:
-        """AC Power In.
-
-        :returns: Total AC power in or default int value.
-        """
-        return (
-            self._power_ac_in if self._power_ac_in is not None else DEFAULT_METADATA_INT
-        )
-
-    @property
     def ac_power_out(self) -> int:
         """AC Power Out.
 
@@ -441,66 +411,6 @@ class SolixBLEDevice:
         """
         return (
             self._power_ac_out
-            if self._power_ac_out is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def usb_c1_power(self) -> int:
-        """USB C1 Power.
-
-        :returns: USB port C1 power or default int value.
-        """
-        return (
-            self._power_usb_c1
-            if self._power_usb_c1 is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def usb_c2_power(self) -> int:
-        """USB C2 Power.
-
-        :returns: USB port C2 power or default int value.
-        """
-        return (
-            self._power_usb_c2
-            if self._power_usb_c2 is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def usb_c3_power(self) -> int:
-        """USB C3 Power.
-
-        :returns: USB port C3 power or default int value.
-        """
-        return (
-            self._power_usb_c3
-            if self._power_usb_c3 is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def usb_a1_power(self) -> int:
-        """USB A1 Power.
-
-        :returns: USB port A1 power or default int value.
-        """
-        return (
-            self._power_usb_a1
-            if self._power_usb_a1 is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def dc_power_out(self) -> int:
-        """DC Power Out.
-
-        :returns: DC power out or default int value.
-        """
-        return (
-            self._power_dc_out
             if self._power_ac_out is not None
             else DEFAULT_METADATA_INT
         )
@@ -539,34 +449,6 @@ class SolixBLEDevice:
         )
 
     @property
-    def power_in(self) -> int:
-        """Total Power In.
-
-        :returns: Total power in or default int value.
-        """
-        return self._power_in if self._power_in is not None else DEFAULT_METADATA_INT
-
-    @property
-    def power_out(self) -> int:
-        """Total Power Out.
-
-        :returns: Total power out or default int value.
-        """
-        return self._power_out if self._power_out is not None else DEFAULT_METADATA_INT
-
-    @property
-    def solar_port(self) -> PortStatus:
-        """Solar Port Status.
-
-        :returns: Status of the solar port.
-        """
-        return PortStatus(
-            self._status_solar
-            if self._status_solar is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
     def battery_percentage(self) -> int:
         """Battery Percentage.
 
@@ -579,50 +461,14 @@ class SolixBLEDevice:
         )
 
     @property
-    def usb_port_c1(self) -> PortStatus:
-        """USB C1 Port Status.
+    def solar_port(self) -> PortStatus:
+        """Solar Port Status.
 
-        :returns: Status of the USB C1 port.
+        :returns: Status of the solar port.
         """
         return PortStatus(
-            self._status_usb_c1
-            if self._status_usb_c1 is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def usb_port_c2(self) -> PortStatus:
-        """USB C2 Port Status.
-
-        :returns: Status of the USB C2 port.
-        """
-        return PortStatus(
-            self._status_usb_c2
-            if self._status_usb_c2 is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def usb_port_c3(self) -> PortStatus:
-        """USB C3 Port Status.
-
-        :returns: Status of the USB C3 port.
-        """
-        return PortStatus(
-            self._status_usb_c3
-            if self._status_usb_c3 is not None
-            else DEFAULT_METADATA_INT
-        )
-
-    @property
-    def usb_port_a1(self) -> PortStatus:
-        """USB A1 Port Status.
-
-        :returns: Status of the USB A1 port.
-        """
-        return PortStatus(
-            self._status_usb_a1
-            if self._status_usb_a1 is not None
+            self._status_solar
+            if self._status_solar is not None
             else DEFAULT_METADATA_INT
         )
 
@@ -781,70 +627,3 @@ class SolixBLEDevice:
             # ~ f"STATUS DC OUT: {self.dc_port}\n"
             # ~ f"STATUS LIGHT: {self.light}"
 
-    def _run_state_changed_callbacks(self) -> None:
-        """Execute all registered callbacks for a state change."""
-        for function in self._state_changed_callbacks:
-            function()
-
-    async def _subscribe_to_services(self) -> None:
-        """Subscribe to state updates from device."""
-        if self._supports_telemetry:
-
-            def _telemetry_update(handle: int, data: bytearray) -> None:
-                """Update internal state and run callbacks."""
-                _LOGGER.debug(f"Received notification from '{self.name}'")
-                self._parse_telemetry(data)
-                self._run_state_changed_callbacks()
-
-            await self._client.start_notify(UUID_TELEMETRY, _telemetry_update)
-
-    async def _reconnect(self) -> None:
-        """Re-connect to device and run state change callbacks on timeout/failure."""
-        try:
-            async with asyncio.timeout(DISCONNECT_TIMEOUT):
-                await asyncio.sleep(RECONNECT_DELAY)
-                await self.connect(run_callbacks=False)
-                if self.available:
-                    _LOGGER.debug(f"Successfully re-connected to '{self.name}'")
-
-        except TimeoutError as e:
-            _LOGGER.error(f"Failed to re-connect to '{self.name}'. E: '{e}'")
-            self._run_state_changed_callbacks()
-
-    def _disconnect_callback(self, client: BaseBleakClient) -> None:
-        """Re-connect on unexpected disconnect and run callbacks on failure.
-
-        This function will re-connect if this is not an expected
-        disconnect and if it fails to re-connect it will run
-        state changed callbacks. If the re-connect is successful then
-        no callbacks are executed.
-
-        :param client: Bleak client.
-        """
-
-        # Ignore disconnect callbacks from old clients
-        if client != self._client:
-            return
-
-        # Reset to false to ensure we
-        self._supports_telemetry = False
-
-        # If we expected the disconnect then we don't try to reconnect.
-        if self._expect_disconnect:
-            _LOGGER.info(f"Received expected disconnect from '{client}'.")
-            return
-
-        # Else we did not expect the disconnect and must re-connect if
-        # there are attempts remaining
-        _LOGGER.debug(f"Unexpected disconnect from '{client}'.")
-        if (
-            RECONNECT_ATTEMPTS_MAX == -1
-            or self._connection_attempts < RECONNECT_ATTEMPTS_MAX
-        ):
-            # Try and reconnect
-            self._reconnect_task = asyncio.create_task(self._reconnect())
-
-        else:
-            _LOGGER.warning(
-                f"Maximum re-connect attempts to '{client}' exceeded. Auto re-connect disabled!"
-            )
