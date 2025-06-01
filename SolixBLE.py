@@ -545,7 +545,7 @@ class SolixBLEDevice:
         self._power_ac_out = self._parse_int(84) / 10.0
         self.unknown1 = data[39]
         self.unknown2 = data[91]
-        self.unknown3 = self._parse_int(data[103])
+        self.unknown3 = self._parse_int(data[103]) / 1000.0
         self.unknown4 = data[110]
         self.unknown5 = data[111]
         self.unknown6 = data[117]
