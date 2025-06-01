@@ -18,17 +18,6 @@ logging.basicConfig(level=logging.INFO)
 
 
 async def main():
-
-    # Find device
-    devices = await SolixBLE.discover_devices()
-
-    # no device found?
-    if len(devices) <= 0:
-        exit(1)
-
-    # Initialize the device
-    device = SolixBLE.SolixBLEDevice(devices[0])
-
     # timestamp of current frame
     last_update = None
     # callback to handle state changes
@@ -63,16 +52,30 @@ async def main():
         last_update = device.last_update
 
 
+    # Find device
+    devices = await SolixBLE.discover_devices()
+
+    # no device found?
+    if len(devices) <= 0:
+        exit(1)
+
+    # Initialize the device
+    device = SolixBLE.SolixBLEDevice(devices[0])
+
     # register callback
     device.add_callback(update)
 
     # Connect
     connected = await device.connect()
-
     if not connected:
-        raise Exception
+        # could not connect
+        exit(1)
 
-    # Do nothing, the library will print status updates in debug mode
+    if not device.available:
+        # connected but unable to subscribe to telemetry
+        exit(1)
+
+    # run forever
     await asyncio.Future()
 
 
