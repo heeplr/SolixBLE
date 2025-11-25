@@ -540,7 +540,7 @@ class SolixBLEDevice:
         self._last_data_timestamp = datetime.now()
 
         self._battery_percentage = data[35]
-        self._battery_temperature = data[73]
+        self._battery_temperature = data[73] if data[73] < 128 else data[73] - 256
         self._power_solar_in = self._parse_int(77) / 10.0
         self._power_ac_out = self._parse_int(84) / 10.0
         self.unknown1 = data[39]
@@ -573,5 +573,3 @@ class SolixBLEDevice:
             f"??10: {data[225]}\n"
             f"??11: {data[226]}\n"
         )
-
-
